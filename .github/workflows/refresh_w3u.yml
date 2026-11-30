@@ -1,0 +1,42 @@
+name: Refresh doodii.w3u URLs Every 2 Hours
+
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-w3u:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Update stream URLs with new wmsAuthSign tokens
+        run: python scripts/gen_w3u.py
+
+      - name: Commit and overwrite doodii.w3u
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add doodii.w3u
+          if git diff --staged --quiet; then
+            echo "ไม่มีการเปลี่ยนแปลง URL"
+          else
+            git commit -m "chore: update stream URLs in doodii.w3u (every 2h)"
+            git pull --rebase --autostash origin main
+            git push
+          fi
