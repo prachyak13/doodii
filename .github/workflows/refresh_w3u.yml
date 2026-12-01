@@ -1,42 +1,65 @@
-name: Refresh doodii.w3u URLs Every 2 Hours
+name: Update doodii.w3u
 
 on:
   schedule:
     - cron: "0 */2 * * *"
   workflow_dispatch:
 
+concurrency:
+  group: update-doodii-w3u
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
-  refresh-w3u:
+  update:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: pip install requests
-
-      - name: Update stream URLs with new wmsAuthSign tokens
-        run: python scripts/gen_w3u.py
-
-      - name: Commit and overwrite doodii.w3u
+      - name: Sync latest main before updating
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout main
+          git reset --hard origin/main
+
+      # ตัวอย่างสเต็ปรันสคริปต์สร้าง/อัปเดต doodii.w3u (แก้คำสั่งตามไฟล์จริงของคุณ)
+      - name: Run update script
+        run: |
+          python your_script.py
+
+      - name: Commit and push doodii.w3u
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add doodii.w3u
+
           if git diff --staged --quiet; then
-            echo "ไม่มีการเปลี่ยนแปลง URL"
-          else
-            git commit -m "chore: update stream URLs in doodii.w3u (every 2h)"
-            git pull --rebase --autostash origin main
-            git push
+            echo "No changes in doodii.w3u, skipping commit."
+            exit 0
           fi
+
+          git commit -m "chore: update stream URLs in doodii.w3u (every 2h)"
+
+          for i in 1 2 3; do
+            if git push origin main; then
+              echo "Pushed successfully."
+              exit 0
+            fi
+
+            echo "Push rejected, rebasing onto latest origin/main (attempt $i)..."
+            git fetch origin main
+            if ! git rebase origin/main; then
+              git checkout --theirs doodii.w3u
+              git add doodii.w3u
+              git rebase --continue
+            fi
+          done
+
+          git push origin main
